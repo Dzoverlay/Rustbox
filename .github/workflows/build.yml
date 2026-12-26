@@ -20,6 +20,36 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Unpack project zip if present
+        shell: bash
+        run: |
+          set -eu
+          py() { command -v python3 || command -v python; }
+          "$(py)" - << 'PY'
+          import shutil, sys
+          from pathlib import Path
+          found = [Path(n) for n in ("MirrorLink.zip", "MirrorLink-project.zip") if Path(n).is_file()]
+          if not found:
+              if not Path("Cargo.toml").is_file():
+                  sys.exit("ارفع MirrorLink.zip إلى جذر المستودع، أو ارفع ملفات المشروع مفكوكة.")
+              sys.exit(0)
+          dest = Path("_unpacked")
+          if dest.exists():
+              shutil.rmtree(dest)
+          dest.mkdir()
+          shutil.unpack_archive(found[0], dest)
+          root = dest / "mirrorlink"
+          if not (root / "Cargo.toml").is_file():
+              root = dest
+          for item in root.iterdir():
+              target = Path(item.name)
+              if target.exists():
+                  shutil.rmtree(target) if target.is_dir() else target.unlink()
+              shutil.move(str(item), target.name)
+          if not Path("Cargo.toml").is_file():
+              sys.exit("الملف المضغوط لا يحتوي Cargo.toml")
+          PY
+
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Linux window libraries
@@ -49,17 +79,54 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Unpack project zip if present
+        shell: bash
+        run: |
+          set -eu
+          py() { command -v python3 || command -v python; }
+          "$(py)" - << 'PY'
+          import shutil, sys
+          from pathlib import Path
+          found = [Path(n) for n in ("MirrorLink.zip", "MirrorLink-project.zip") if Path(n).is_file()]
+          if not found:
+              if not Path("android/settings.gradle.kts").is_file():
+                  sys.exit("ارفع MirrorLink.zip إلى جذر المستودع.")
+              sys.exit(0)
+          dest = Path("_unpacked")
+          if dest.exists():
+              shutil.rmtree(dest)
+          dest.mkdir()
+          shutil.unpack_archive(found[0], dest)
+          root = dest / "mirrorlink"
+          if not (root / "android" / "settings.gradle.kts").is_file():
+              root = dest
+          for item in root.iterdir():
+              target = Path(item.name)
+              if target.exists():
+                  shutil.rmtree(target) if target.is_dir() else target.unlink()
+              shutil.move(str(item), target.name)
+          if not Path("android/settings.gradle.kts").is_file():
+              sys.exit("الملف المضغوط لا يحتوي مجلد android")
+          PY
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      - uses: android-actions/setup-android@v3
-
-      - name: Install SDK packages
+      - name: Install Android SDK
         run: |
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+          set -eu
+          SDK="$RUNNER_TEMP/android-sdk"
+          mkdir -p "$SDK/cmdline-tools"
+          curl -fsSL -o /tmp/cmdtools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+          rm -rf /tmp/cmdtools
+          unzip -q /tmp/cmdtools.zip -d /tmp/cmdtools
+          mv /tmp/cmdtools/cmdline-tools "$SDK/cmdline-tools/latest"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --licenses >/dev/null || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" "platforms;android-34" "build-tools;34.0.0"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
 
       - uses: gradle/actions/setup-gradle@v4
         with:
